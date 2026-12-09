@@ -40,6 +40,7 @@
         currentHost.includes('itch.io') ||
         currentRef.includes('newgrounds.com') ||
         currentRef.includes('itch.io') ||
+        currentPath.includes('blockprint') ||
         urlParams.get('standalone') === 'true'
       );
 
@@ -226,6 +227,19 @@
     } catch (e) { }
   }
 
+  function finishPikabuAdResume() {
+    isAdShowing = false;
+    if (!document.hidden && !isYandexApiPaused) {
+      isPlatformPaused = false;
+      wasBackgrounded = false;
+      notifyFlutterPauseState(false);
+      if (!isPlatformMuted) {
+        resumeWebAudioAfterAd();
+      }
+      syncYandexGameplayState();
+    }
+  }
+
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) {
       wasBackgrounded = true;
@@ -253,7 +267,7 @@
   });
 
   window.addEventListener('blur', function () {
-    if (!isYandexEnvironment) {
+    if (!isYandexEnvironment && !isAdShowing) {
       wasBackgrounded = true;
       isPlatformPaused = true;
       stopAllWebAudio();
@@ -413,6 +427,7 @@
 
   function showPikabuFullscreenJs(onOpen, onClose) {
     if (!isPikabuEnvironment || !globalPkbSdk || !globalPkbSdk.ads || !globalPkbSdk.ads.fullscreen || !globalPkbSdk.ads.fullscreen.isSupported) {
+      finishPikabuAdResume();
       if (onClose) onClose();
       return;
     }
@@ -421,6 +436,7 @@
       try {
         var canShow = await globalPkbSdk.ads.fullscreen.canShow();
         if (!canShow) {
+          finishPikabuAdResume();
           if (onClose) onClose();
           return;
         }
@@ -437,11 +453,7 @@
       } catch (err) {
         console.error("Pikabu fullscreen error:", err);
       } finally {
-        isAdShowing = false;
-        if (!isPlatformPaused) {
-          notifyFlutterPauseState(false);
-          resumeWebAudioAfterAd();
-        }
+        finishPikabuAdResume();
         if (onClose) onClose();
       }
     })();
@@ -449,6 +461,7 @@
 
   function showPikabuRewardedJs(onOpen, onRewarded, onClose, onError) {
     if (!isPikabuEnvironment || !globalPkbSdk || !globalPkbSdk.ads || !globalPkbSdk.ads.rewarded || !globalPkbSdk.ads.rewarded.isSupported) {
+      finishPikabuAdResume();
       if (onError) onError();
       return;
     }
@@ -457,11 +470,7 @@
       try {
         var canShow = await globalPkbSdk.ads.rewarded.canShow();
         if (!canShow) {
-          isAdShowing = false;
-          if (!isPlatformPaused) {
-            notifyFlutterPauseState(false);
-            resumeWebAudioAfterAd();
-          }
+          finishPikabuAdResume();
           if (onError) onError();
           return;
         }
@@ -472,11 +481,7 @@
         if (onOpen) onOpen();
 
         var result = await globalPkbSdk.ads.rewarded.show();
-        isAdShowing = false;
-        if (!isPlatformPaused) {
-          notifyFlutterPauseState(false);
-          resumeWebAudioAfterAd();
-        }
+        finishPikabuAdResume();
 
         if (result && result.reward === true) {
           if (onRewarded) onRewarded();
@@ -489,11 +494,7 @@
         }
       } catch (err) {
         console.error("Pikabu rewarded error:", err);
-        isAdShowing = false;
-        if (!isPlatformPaused) {
-          notifyFlutterPauseState(false);
-          resumeWebAudioAfterAd();
-        }
+        finishPikabuAdResume();
         if (onError) onError();
       }
     })();
@@ -991,12 +992,18 @@
     if (audioCtx.state !== 'running') {
       if (!isResumingAudioCtx) {
         isResumingAudioCtx = true;
+        var resumeFailsafe = setTimeout(function () {
+          isResumingAudioCtx = false;
+        }, 500);
         audioCtx.resume().then(function () {
+          clearTimeout(resumeFailsafe);
           isResumingAudioCtx = false;
           if (!isAdShowing && !isYandexApiPaused && !isBgmMutedForAd && !isPlatformMuted && !isPlatformPaused) {
-            scheduleSmoothBgmStart(180);
+            isAudioUnlocked = true;
+            scheduleSmoothBgmStart(150);
           }
         }).catch(function () {
+          clearTimeout(resumeFailsafe);
           isResumingAudioCtx = false;
         });
       }
