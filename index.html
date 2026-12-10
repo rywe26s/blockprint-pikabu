@@ -215,6 +215,7 @@
   var pikabuInitPromise = null;
   var isPikabuGameStartedSent = false;
   var wantPikabuGameStarted = false;
+  var latestAuthorizedPikabuUser = null;
 
   var isAdShowing = false;
   var isPlatformMuted = false;
@@ -346,6 +347,19 @@
         });
       }
 
+      if (typeof sdk.once === 'function') {
+        sdk.once('userAuthorized', function (user) {
+          if (user && typeof user === 'object') {
+            latestAuthorizedPikabuUser = user;
+          }
+          var authName = (globalPkbSdk && globalPkbSdk.player && globalPkbSdk.player.name) || (user && user.name) || '';
+          console.log('=== PIKABU userAuthorized ===', authName);
+          try {
+            window.dispatchEvent(new Event('pikabu_user_authorized'));
+          } catch (e) { }
+        });
+      }
+
       trySendPikabuGameStarted();
       return true;
     }).catch(function (err) {
@@ -375,11 +389,16 @@
 
   function getPikabuPlayerJs() {
     try {
-      if (globalPkbSdk && globalPkbSdk.player) {
+      var p = (globalPkbSdk && globalPkbSdk.player) ? globalPkbSdk.player : null;
+      var u = latestAuthorizedPikabuUser;
+      if (p || u) {
+        var id = (p && p.id) ? String(p.id) : ((u && u.id) ? String(u.id) : '');
+        var name = (p && p.name) ? String(p.name) : ((u && u.name) ? String(u.name) : '');
+        var isAuth = Boolean((p && p.isAuthorized) || u);
         return JSON.stringify({
-          id: globalPkbSdk.player.id ? String(globalPkbSdk.player.id) : '',
-          name: globalPkbSdk.player.name ? String(globalPkbSdk.player.name) : '',
-          isAuthorized: Boolean(globalPkbSdk.player.isAuthorized)
+          id: id,
+          name: name,
+          isAuthorized: isAuth
         });
       }
     } catch (e) {
