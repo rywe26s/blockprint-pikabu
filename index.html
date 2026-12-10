@@ -373,6 +373,21 @@
     return 'ru';
   }
 
+  function getPikabuPlayerJs() {
+    try {
+      if (globalPkbSdk && globalPkbSdk.player) {
+        return JSON.stringify({
+          id: globalPkbSdk.player.id ? String(globalPkbSdk.player.id) : '',
+          name: globalPkbSdk.player.name ? String(globalPkbSdk.player.name) : '',
+          isAuthorized: Boolean(globalPkbSdk.player.isAuthorized)
+        });
+      }
+    } catch (e) {
+      console.warn("Pikabu player read error:", e);
+    }
+    return '';
+  }
+
   function loadPikabuDataJs() {
     return ensurePikabuInitialized().then(function (ready) {
       if (ready && globalPkbSdk && globalPkbSdk.storage) {
