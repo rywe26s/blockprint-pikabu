@@ -212,7 +212,7 @@
 
   // === PIKABU GAMES SDK ===
   var globalPkbSdk = null;
-  var pikabuInitPromise = null;
+  var pikabuRawInitPromise = null;
   var isPikabuGameStartedSent = false;
   var wantPikabuGameStarted = false;
   var latestAuthorizedPikabuUser = null;
@@ -321,53 +321,63 @@
       return Promise.resolve(false);
     }
     if (globalPkbSdk) return Promise.resolve(true);
-    if (pikabuInitPromise) return pikabuInitPromise;
     if (typeof PkbSDK === 'undefined') {
       console.warn("PkbSDK не найден на странице");
       return Promise.resolve(false);
     }
 
+    if (!pikabuRawInitPromise) {
+      pikabuRawInitPromise = PkbSDK.init().then(function (sdk) {
+        if (!sdk) {
+          pikabuRawInitPromise = null;
+          return false;
+        }
+        globalPkbSdk = sdk;
+        console.log("=== PIKABU SDK ЗАГРУЖЕН ===");
+
+        if (typeof sdk.on === 'function') {
+          sdk.on('storageSaveError', function (reason) {
+            console.warn('Pikabu storageSaveError:', reason);
+          });
+        }
+
+        if (typeof sdk.once === 'function') {
+          sdk.once('userAuthorized', function (user) {
+            if (user && typeof user === 'object') {
+              latestAuthorizedPikabuUser = user;
+            }
+            var authName = (globalPkbSdk && globalPkbSdk.player && globalPkbSdk.player.name) || (user && user.name) || '';
+            console.log('=== PIKABU userAuthorized ===', authName);
+            try {
+              window.dispatchEvent(new Event('pikabu_user_authorized'));
+            } catch (e) { }
+          });
+        }
+
+        trySendPikabuGameStarted();
+        return true;
+      }).catch(function (err) {
+        console.error("Ошибка инициализации Pikabu SDK:", err);
+        pikabuRawInitPromise = null;
+        return false;
+      });
+    }
+
+    var timerId = null;
     var timeoutPromise = new Promise(function (resolve) {
-      setTimeout(function () {
-        resolve(null);
+      timerId = setTimeout(function () {
+        console.warn("Pikabu SDK не ответил за 2.5с - продолжаем без блокировки запуска (ждем в фоне)");
+        resolve(false);
       }, 2500);
     });
 
-    pikabuInitPromise = Promise.race([PkbSDK.init(), timeoutPromise]).then(function (sdk) {
-      if (!sdk) {
-        console.warn("Pikabu SDK не ответил за 2.5с — продолжаем без блокировки запуска");
-        return false;
-      }
-      globalPkbSdk = sdk;
-      console.log("=== PIKABU SDK ЗАГРУЖЕН ===");
-
-      if (typeof sdk.on === 'function') {
-        sdk.on('storageSaveError', function (reason) {
-          console.warn('Pikabu storageSaveError:', reason);
-        });
-      }
-
-      if (typeof sdk.once === 'function') {
-        sdk.once('userAuthorized', function (user) {
-          if (user && typeof user === 'object') {
-            latestAuthorizedPikabuUser = user;
-          }
-          var authName = (globalPkbSdk && globalPkbSdk.player && globalPkbSdk.player.name) || (user && user.name) || '';
-          console.log('=== PIKABU userAuthorized ===', authName);
-          try {
-            window.dispatchEvent(new Event('pikabu_user_authorized'));
-          } catch (e) { }
-        });
-      }
-
-      trySendPikabuGameStarted();
-      return true;
-    }).catch(function (err) {
-      console.error("Ошибка инициализации Pikabu SDK:", err);
-      return false;
-    });
-
-    return pikabuInitPromise;
+    return Promise.race([
+      pikabuRawInitPromise.then(function (ok) {
+        if (timerId !== null) clearTimeout(timerId);
+        return ok;
+      }),
+      timeoutPromise
+    ]);
   }
 
   if (isPikabuEnvironment && isInIframe && typeof PkbSDK !== 'undefined') {
@@ -470,6 +480,7 @@
       try {
         var canShow = await globalPkbSdk.ads.fullscreen.canShow();
         if (!canShow) {
+          console.log("=== PIKABU fullscreen canShow() == false ===");
           finishPikabuAdResume();
           if (onClose) onClose();
           return;
@@ -504,6 +515,7 @@
       try {
         var canShow = await globalPkbSdk.ads.rewarded.canShow();
         if (!canShow) {
+          console.log("=== PIKABU rewarded canShow() == false ===");
           finishPikabuAdResume();
           if (onError) onError();
           return;
