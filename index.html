@@ -38,6 +38,7 @@
         currentHost.includes('vk.ru') ||
         currentHost.includes('ok.ru') ||
         currentHost.includes('vk-apps.com') ||
+        currentHost.includes('vk-apps.ru') ||
         currentRef.includes('vk.com') ||
         currentRef.includes('vk.ru') ||
         currentRef.includes('ok.ru') ||
@@ -264,6 +265,20 @@
       currentRef.includes('ok.ru')
     ) ? 'ok' : 'vk';
     var vkStorageKey = vkClientType === 'ok' ? 'blxckz_profile_ok' : 'blxckz_profile_vk';
+    var VK_PUSH_ENDPOINT = 'https://functions.yandexcloud.net/d4etq8mglpcsbgisdvlc';
+    var vkNotifStorageKey = 'blxckz_vk_notif_enabled';
+    var vkNotificationsEnabled = (function () {
+      var param = urlParams.get('vk_are_notifications_enabled');
+      if (param === '1') {
+        try { localStorage.setItem(vkNotifStorageKey, '1'); } catch (e) { }
+        return true;
+      }
+      if (param === '0') {
+        try { localStorage.removeItem(vkNotifStorageKey); } catch (e) { }
+        return false;
+      }
+      try { return localStorage.getItem(vkNotifStorageKey) === '1'; } catch (e) { return false; }
+    })();
     var vkRawInitPromise = null;
     var isVkBridgeReady = false;
     var isVkSubscriberAttached = false;
@@ -468,6 +483,9 @@
           isVkBridgeReady = true;
           console.log('=== VK BRIDGE ЗАГРУЖЕН (' + vkClientType + ') ===');
           preloadVkAds();
+          if (vkNotificationsEnabled) {
+            syncVkPushServer(true);
+          }
 
           var userInfoParams = vkClientType === 'ok' ? { use_local: true } : {};
           var userInfoPromise = vkBridge.send('VKWebAppGetUserInfo', userInfoParams)
@@ -538,6 +556,59 @@
 
     function isVkRewardedAvailableJs() {
       return Boolean(isVkEnvironment && isVkBridgeReady && typeof vkBridge !== 'undefined');
+    }
+
+    function syncVkPushServer(enabled) {
+      if (!isVkEnvironment || vkClientType !== 'vk' || !VK_PUSH_ENDPOINT) return;
+      var rawSearch = window.location.search || '';
+      if (!rawSearch) return;
+      try {
+        fetch(VK_PUSH_ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'ping',
+            launchParams: rawSearch,
+            enabled: Boolean(enabled)
+          })
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            console.log('=== VK Push sync ===', data);
+          })
+          .catch(function (err) {
+            console.warn('VK Push sync skipped:', err);
+          });
+      } catch (e) { }
+    }
+
+    function areVkNotificationsEnabledJs() {
+      return Boolean(isVkEnvironment && vkNotificationsEnabled);
+    }
+
+    function requestVkNotificationsJs() {
+      if (!isVkEnvironment || !isVkBridgeReady || typeof vkBridge === 'undefined') {
+        return Promise.resolve(false);
+      }
+      try {
+        return vkBridge.send('VKWebAppAllowNotifications', {})
+          .then(function (data) {
+            var ok = Boolean(data && data.result);
+            console.log('=== VK AllowNotifications ===', ok);
+            if (ok) {
+              vkNotificationsEnabled = true;
+              try { localStorage.setItem(vkNotifStorageKey, '1'); } catch (e) { }
+              syncVkPushServer(true);
+            }
+            return ok;
+          })
+          .catch(function (err) {
+            console.warn('VK AllowNotifications skipped:', err);
+            return false;
+          });
+      } catch (e) {
+        return Promise.resolve(false);
+      }
     }
 
     function addToVkFavoritesJs() {
